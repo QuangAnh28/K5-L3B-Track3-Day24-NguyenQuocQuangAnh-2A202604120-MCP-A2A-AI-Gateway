@@ -1,3 +1,4 @@
 # Shell scripts must keep LF on Windows checkouts, or `sh`/`dash` fail on "set -eu\r".
-# Do not add rules for *.py: `day24 verify` hashes the raw bytes of workflow.py.
 *.sh text eol=lf
+# The experiment hashes this file byte-for-byte on every OS.
+/src/student_agent/workflow.py text eol=lf

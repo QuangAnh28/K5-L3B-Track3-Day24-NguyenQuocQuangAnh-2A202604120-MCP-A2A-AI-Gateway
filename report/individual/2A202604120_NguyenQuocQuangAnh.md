@@ -12,22 +12,21 @@ Commit dự đoán: ab48630
 | `fault=0.05` | khoảng 21 | 0 | Với khoảng 400 truy vấn độc lập và tối đa 3 lần thử, số retry kỳ vọng là 400 × (0,05 + 0,05²), số truy vấn hết lượt khoảng 0,05. |
 | `fault=0.2` | khoảng 96 | khoảng 3 | Cùng giả định, 400 × (0,2 + 0,2²) = 96 retry và 400 × 0,2³ = 3,2 truy vấn hết lượt. Ước lượng xem các lỗi cuối nằm ở các case khác nhau. |
 
-Ở mức 0%, dự đoán đúng cả hai chỉ số. Ở mức 5%, đo được 18 retry và 0 case fallback, so với dự đoán 21 và 0. Ở mức 20%, đo được 112 retry và 5 case fallback, so với dự đoán 96 và 3. Ước lượng ban đầu giả định khoảng 400 truy vấn. Lần chạy 0% thực hiện 416 truy vấn. Ở mỗi mức lỗi, kết quả còn phụ thuộc vào chuỗi lỗi ngẫu nhiên và số truy vấn bị bỏ qua khi một case dừng sớm.
+Ở mức 0%, dự đoán đúng cả hai chỉ số. Ở mức 5%, đo được 19 retry và 0 case fallback, so với dự đoán 21 và 0. Ở mức 20%, đo được 81 retry và 3 case fallback, so với dự đoán 96 và 3. Ước lượng ban đầu dùng khoảng 400 truy vấn. Lần chạy 0% thực hiện 416 truy vấn. Việc tiêm lỗi ngẫu nhiên và việc dừng một case khi đã hết lượt thử làm thay đổi số truy vấn thực hiện.
 
 ## 1. Thí nghiệm độ bền
 
-Số lấy từ `results/runs.csv` (cột `note`, `requests`, `server_calls`, `retries`, `failures`,
-`fallback_cases`).
+Bảng dưới lấy từ ba lần đo lại sau khi cố định LF cho workflow.py. Trước đó, bản Windows dùng CRLF và bản Git dùng LF nên có mã băm khác nhau. Logic xử lý giữ nguyên. Lịch sử đo cũ vẫn có trong results/runs.csv với mã 996184a1b855.
 
 | `note` | `workflow_sha` | `requests` | `server_calls` | `retries` | `failures` | `fallback_cases` |
 |---|---|---|---|---|---|---|
-| `fault=0` | 996184a1b855 | 416 | 416 | 0 | 0 | 0 |
-| `fault=0.05` | 996184a1b855 | 416 | 434 | 18 | 0 | 0 |
-| `fault=0.2` | 996184a1b855 | 409 | 521 | 112 | 5 | 5 |
+| `fault=0` | 35a6c60e5d53 | 416 | 416 | 0 | 0 | 0 |
+| `fault=0.05` | 35a6c60e5d53 | 416 | 435 | 19 | 0 | 0 |
+| `fault=0.2` | 35a6c60e5d53 | 412 | 493 | 81 | 3 | 3 |
 
-Ở mức 5%, cả 416 truy vấn hoàn tất sau tổng cộng 18 lượt thử lại. Ở mức 20%, 5 truy vấn vẫn lỗi sau khi hết ngân sách ba lần thử. Gateway không có cache hit trong các lần đo này. Vì thế số lần gọi server vượt số yêu cầu đúng bằng số retry, lần lượt là 0, 18 và 112 ở mức 0%, 5% và 20%.
+Ở mức 5%, gateway thực hiện 19 retry trên 416 truy vấn, với 0 truy vấn hết lượt. Ở mức 20%, có 81 retry trên 412 truy vấn và 3 truy vấn vẫn lỗi sau ba lần thử. Cả ba lần đo đều có 0 cache hit. Chênh lệch giữa server_calls và requests do thử lại lần lượt là 0, 19 và 81 ở mức lỗi 0%, 5% và 20%.
 
-Ở mức 20%, các case phải fallback gồm `L3A_MOCK_010`, `L3A_MOCK_040`, `L3A_MOCK_055`, `L3A_MOCK_078`, `L3A_MOCK_097`. CLI chuyển các case này sang insufficient_evidence, yêu cầu điều tra thủ công và đề nghị hoàn 0 BRL. Các case thiếu bằng chứng ngay cả khi server khỏe được tính riêng với lỗi truy cập MCP.
+Ở mức 20%, các case phải fallback gồm `L3A_MOCK_001`, `L3A_MOCK_025`, `L3A_MOCK_073`. CLI chuyển các case này sang insufficient_evidence, yêu cầu điều tra thủ công và đề nghị hoàn 0 BRL.
 
 ## 2. Naive so với resilient (`day24 simulate`)
 
@@ -55,15 +54,15 @@ Ba case dưới đây dùng kết quả và chứng cứ của lần chạy `fin
 
 ### 3.1 Một case `insufficient_evidence`
 
-L3A_MOCK_007 (final). Khách báo đã trả tiền nhưng chưa được phản hồi. Order-agent tra get_order (ev_MOCK_zs2wggCAhsfqXG1eC8bHXW9AmdxGRso2) và không xác nhận được đơn. Verifier chuyển điều tra thủ công, confidence 0,20 và hoàn 0 BRL. Lời khách chưa đủ để quyết định giao dịch nào cần hoàn.
+L3A_MOCK_007 (final). Khách báo đã trả tiền nhưng chưa được phản hồi. Order-agent tra get_order (ev_MOCK_MsUdPaFI84pU9na3vr2D3brJssA3ve70) và không xác nhận được đơn. Verifier chuyển điều tra thủ công, confidence 0,20 và hoàn 0 BRL. Lời khách chưa đủ để quyết định giao dịch nào cần hoàn.
 
 ### 3.2 Một case có `data_conflicts`
 
-L3A_MOCK_021 (final). Khách báo giao trễ 22 ngày. Mốc giao trên đơn (ev_MOCK_jDttjhTel49LjyI5w99_XFt4zGR73JkG) lệch với tracking (ev_MOCK_HfWL_OMujnFwqvMdZQ7HhfjUcaFNVeMq). Policy-agent tra data_sources (ev_MOCK_rhG3ZGqKLgHnnvD5xhqimfoFul8wyqpK) và chọn tracking. Theo mốc bàn giao và hạn giao cho hãng, trách nhiệm thuộc hãng vận chuyển. Hoàn phí vận chuyển 14,10 BRL theo late_delivery (ev_MOCK_BfVrSqEyDKHhJRw0CKxYQmll4XIRll2G), confidence 0,93.
+L3A_MOCK_021 (final). Khách báo giao trễ 22 ngày. Mốc giao trên đơn (ev_MOCK_IofIbrLHHD_NWVp5KYZK-637aJg4gCu9) lệch với tracking (ev_MOCK_Y3XF1rFsz9f1nmJ6wtS_yKZcaRpDAP0F). Policy-agent tra data_sources (ev_MOCK_Y5vSVq3EnQcymM5ZhMietCbDUnyPzdYN) và chọn tracking. Theo mốc bàn giao và hạn giao cho hãng, trách nhiệm thuộc hãng vận chuyển. Hoàn phí vận chuyển 14,10 BRL theo late_delivery (ev_MOCK_pKn2SzHVaB0GglvZNIwP_pIHZEbkOQGQ), confidence 0,93.
 
 ### 3.3 Một case bạn làm sai hoặc không chắc
 
-L3A_MOCK_005 (final). Khách báo hàng hết nhưng đã bị trừ tiền. Order-agent xác nhận trạng thái đơn (ev_MOCK_5yka2YZEDhgrx925rRkCCjJJDc6dXUgm) và danh sách item rỗng (ev_MOCK_XxQF1U9xo7Kc59S4G5XmSCtHrk0koJkv). Payment-agent xác nhận khoản thu (ev_MOCK_cDZBZ1a2m3jn4eRR-snF7QXyuLPogwBu); refund-agent kiểm tra yêu cầu hoàn (ev_MOCK_wJ76ynyomDYDnNYB8m1U2YOx_ZjC8gBg). Policy refund (ev_MOCK_6ZO_F1rfXMMQmvShfmn_NO-he6Potb1d) hỗ trợ hoàn 245,66 BRL. Workflow có confidence 0,93 cho kết luận chính. Phần quy trách nhiệm seller còn thiếu định danh người bán; cần thêm dữ liệu phân bổ hàng để xác nhận bên chịu trách nhiệm.
+L3A_MOCK_005 (final). Khách báo hàng hết nhưng đã bị trừ tiền. Order-agent xác nhận trạng thái đơn (ev_MOCK_-CTpw4ni0xdVwNb8Z4hOJblCaI5Unn2D) và danh sách item rỗng (ev_MOCK_3xpiRdq4DYZzwOEio3s3GeDVXolhMi6U). Payment-agent xác nhận khoản thu (ev_MOCK_nFcIgqom3VjwWFupmr_85fvkP93bqLzX); refund-agent kiểm tra yêu cầu hoàn (ev_MOCK_4eujipPSDoPMGKETUVCIMjccMdI2CyBs). Policy refund (ev_MOCK_XbmW23XIoTHBlxGNV1qKLUbg0PnBE8rn) hỗ trợ hoàn 245,66 BRL. Workflow có confidence 0,93 cho kết luận chính. Phần quy trách nhiệm seller còn thiếu định danh người bán; cần thêm dữ liệu phân bổ hàng để xác nhận bên chịu trách nhiệm.
 
 ## 4. Giới hạn
 
@@ -86,7 +85,7 @@ Về trao đổi với Coach, Coach đã cho phép sử dụng AI trong bài lab
 
 ## 6. Bonus
 
-**MCP Apps.** Host local đã mở ba hồ sơ L3A_MOCK_007, L3A_MOCK_005 và L3A_MOCK_021 qua MCP. Trong hồ sơ 021, ngày giao giữa order và shipment khác nhau. Người duyệt có thể xem từng ref cùng agent đã sử dụng, kiểm tra khoản hoàn 14,10 BRL và đánh dấu DATA_CONFLICT. Demo đã ghi cờ này vào review/flags.jsonl. Test client in-process kiểm metadata, HTML resource, ref thiếu liên kết, tham số sai và việc đánh dấu hai lần.
+**MCP Apps.** Ảnh demo ghi lại phiên duyệt trước khi chuẩn hóa LF. Host local đã mở ba hồ sơ L3A_MOCK_007, L3A_MOCK_005 và L3A_MOCK_021 qua MCP. Trong hồ sơ 021, ngày giao giữa order và shipment khác nhau. Người duyệt có thể xem từng ref cùng agent đã sử dụng, kiểm tra khoản hoàn 14,10 BRL và đánh dấu DATA_CONFLICT. Demo đã ghi cờ này vào review/flags.jsonl. Test client in-process kiểm metadata, HTML resource, ref thiếu liên kết, tham số sai và việc đánh dấu hai lần.
 
 ![Hồ sơ 021 với chứng cứ, timeline và xác nhận đánh dấu](../../advanced/screenshots/case-review.png)
 
