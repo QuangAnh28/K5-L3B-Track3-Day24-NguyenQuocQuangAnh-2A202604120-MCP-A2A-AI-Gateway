@@ -77,11 +77,7 @@ Bốn đặc điểm của môi trường **mô phỏng** giới hạn cách di�
 
 ## 5. Ghi nhận hỗ trợ
 
-Tôi sử dụng Codex (OpenAI) để phân tích đề, triển khai workflow điều tra khiếu nại và hai bài bonus MCP Apps, AG-UI. Codex cũng hỗ trợ lập dự đoán trước thí nghiệm, chạy kiểm thử, chụp ảnh demo, soạn báo cáo và đối chiếu số liệu với `results/runs.csv`. Các số đo ở mục 1 lấy từ những lần chạy workflow; bảng ở mục 2 lấy từ lệnh `day24 simulate`.
-
-Tài liệu tham khảo chính gồm `README.md` và `docs/GUIDE.md` cho luồng xử lý case, `docs/mock-server.md` và `docs/resilience.md` cho cách lấy chứng cứ và xử lý lỗi. Phần bonus dựa trên hai đề trong `docs/advanced/`. Khi chuẩn bị bài nộp, tôi dùng `RULES.md`, `RUBRIC.md` và `SUBMISSION.md` để đối chiếu quy định, tiêu chí chấm và danh sách tệp cần nộp.
-
-Về trao đổi với Coach, Coach đã cho phép sử dụng AI trong bài lab này.
+Sử dụng Codex (OpenAI) để phân tích đề, gợi ý cách triển khai workflow điều tra khiếu nại và hai bài bonus MCP Apps, AG-UI. Codex cũng hỗ trợ kiểm tra dự đoán trước thí nghiệm và đối chiếu số liệu với `results/runs.csv`. Các số đo ở mục 1 lấy từ những lần chạy workflow; bảng ở mục 2 lấy từ lệnh `day24 simulate`.
 
 ## 6. Bonus
 
