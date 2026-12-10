@@ -1,0 +1,41 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Điều tra trực tiếp</title><style>:root{font:15px/1.5 "Segoe UI",sans-serif;color:#192e35;background:#f5f6f2}*{box-sizing:border-box}body{max-width:1360px;margin:auto;padding:24px 4vw}nav,header,.bar{display:flex;align-items:center;gap:16px;flex-wrap:wrap}nav{padding-bottom:12px;border-bottom:1px solid #c2cdca;color:#284c54}nav a{color:#28575d}h1{font:500 36px/1.2 Georgia,serif;margin:18px 0}h2{font:500 22px Georgia,serif;margin:0 0 12px}small,.muted{color:#52676c}button,input,select{font:inherit;border:1px solid #9caeab;border-radius:5px;padding:8px 12px;background:white}button{background:#165952;color:white;cursor:pointer}button:disabled{opacity:.5}.card{padding:18px 22px;border:1px solid #c9d2cb;border-radius:9px;background:#fff}.grid{display:grid;grid-template-columns:1.25fr 1fr;gap:16px}.row{padding:7px 0;border-bottom:1px solid #e6ebe6;overflow-wrap:anywhere}code{font:13px Consolas,monospace}.money{font:500 30px Georgia,serif;color:#18685e}.pill{color:#13574d;background:#dcf1e7;padding:4px 9px;border-radius:5px}.scroll{overflow:auto;max-height:300px}p{margin:7px 0 12px}iframe{width:100%;border:0;min-height:550px}@media(max-width:760px){.grid{grid-template-columns:1fr}body{padding:14px}}#log{max-height:230px}.chat{display:grid;gap:10px;margin:12px 0}.msg{padding:10px 13px;border-radius:6px;background:#edf4ef;overflow-wrap:anywhere}.user{background:#ecf0f5}.grid{align-items:start}.bar{margin-bottom:16px}#question{width:100%}#calls{margin-bottom:16px}#calls .row{font:14px Consolas,monospace}#summary{margin:0 0 12px}</style>
+<nav><b>Bàn xử lý khiếu nại</b><a href="/">Duyệt kết quả</a><span>Điều tra trực tiếp</span></nav>
+<h1>Điều tra trực tiếp</h1><form id="start" class="bar"><label>Hồ sơ <input id="cid" value="L3A_MOCK_021" required pattern="[A-Z0-9][A-Z0-9_\-]{2,63}"></label><button>Điều tra</button><span class="pill" id="status">Sẵn sàng</span></form>
+<div class="grid"><section class="card"><h2>Lời gọi MCP</h2><div id="calls"></div><h2>Timeline</h2><div id="log" class="scroll"></div></section><section class="card"><h2>Kết quả điều tra</h2><p id="summary" class="muted">Chọn hồ sơ để bắt đầu.</p><div class="money" id="money"></div><h2 style="margin-top:22px">Hỏi về kết quả</h2><div class="chat" id="chat" aria-live="polite"></div><form id="ask"><input id="question" placeholder="Ai chịu trách nhiệm?" aria-label="Câu hỏi" required><button style="margin-top:8px" disabled>Gửi câu hỏi</button></form></section></div>
+<script>
+const el=id=>document.getElementById(id), nodes=new Map();let thread='',state={},message,busy=false;
+function row(parent,text,cls='row'){const box=document.createElement('div');box.className=cls;box.textContent=text;el(parent).append(box);return box}
+function patch(p){
+ if(p.op==='add'&&p.path==='/timeline/-'){state.timeline.push(p.value);const t=p.value;row('log',t.occurred_at.slice(11,19)+' · '+t.actor+' / '+t.event_type);el('log').scrollTop=el('log').scrollHeight}
+ else if(p.op==='replace'&&p.path==='/output'){state.output=p.value;el('summary').textContent=p.value.case_id+' · '+p.value.assessment.primary_issue;el('money').textContent=p.value.financial_resolution.recommended_refund_brl.toFixed(2)+' BRL'}
+ else if(p.op==='replace'&&p.path==='/status'){state.status=p.value}
+}
+function event(e){
+ switch(e.type){
+ case 'STATE_SNAPSHOT':state=e.snapshot;break;
+ case 'STATE_DELTA':e.delta.forEach(patch);break;
+ case 'TOOL_CALL_START':nodes.set(e.toolCallId,row('calls',e.toolCallName));break;
+ case 'TOOL_CALL_RESULT':{const d=JSON.parse(e.content);nodes.get(e.toolCallId).append(document.createTextNode(' · '+(d.error||d.domain)+' · '+d.retries+' retry'));break}
+ case 'STEP_STARTED':el('status').textContent=e.stepName;break;
+ case 'TEXT_MESSAGE_START':message=row('chat','','msg');break;
+ case 'TEXT_MESSAGE_CONTENT':message.textContent+=e.delta;break;
+ case 'RUN_FINISHED':el('status').textContent='Hoàn tất';break;
+ case 'RUN_ERROR':throw Error(e.message);
+ }
+}
+async function run(mode,question=''){
+ if(busy)return;busy=true;el('cid').disabled=true;el('start').querySelector('button').disabled=true;el('ask').querySelector('button').disabled=true;
+ try{
+ if(mode==='investigate'){thread=crypto.randomUUID();state={};nodes.clear();for(const id of ['chat','log','calls','summary','money'])el(id).replaceChildren()}
+ else row('chat',question,'msg user');
+ el('status').textContent='Đang xử lý';
+ const resp=await fetch('/run',{method:'POST',headers:{'Content-Type':'application/json',Accept:'text/event-stream'},body:JSON.stringify({threadId:thread,runId:crypto.randomUUID(),state:{case_id:el('cid').value},messages:question?[{id:crypto.randomUUID(),role:'user',content:question}]:[],tools:[],context:[],forwardedProps:{mode}})});
+ if(!resp.ok)throw Error('Yêu cầu không hợp lệ');
+ const reader=resp.body.getReader(),decoder=new TextDecoder();let buffer='';
+ while(true){const {done,value}=await reader.read();buffer+=decoder.decode(value,{stream:!done});let end;while((end=buffer.indexOf('\n\n'))>=0){const block=buffer.slice(0,end);buffer=buffer.slice(end+2);if(block.startsWith('data: '))event(JSON.parse(block.slice(6)))}if(done)break}
+ }catch(e){el('status').textContent=e.message}
+ finally{busy=false;el('cid').disabled=false;el('start').querySelector('button').disabled=false;el('ask').querySelector('button').disabled=!state.output}
+}
+el('start').onsubmit=e=>{e.preventDefault();run('investigate')};
+el('ask').onsubmit=e=>{e.preventDefault();const q=el('question').value.trim();if(q){el('question').value='';run('chat',q)}};
+</script></html>

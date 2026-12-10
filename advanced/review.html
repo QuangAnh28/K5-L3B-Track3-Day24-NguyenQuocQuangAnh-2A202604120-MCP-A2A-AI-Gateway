@@ -1,0 +1,32 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Chi tiết hồ sơ</title>
+<style>:root{font:15px/1.5 "Segoe UI",sans-serif;color:#192e35;background:#f5f6f2}*{box-sizing:border-box}body{max-width:1360px;margin:auto;padding:24px 4vw}nav,header,.bar{display:flex;align-items:center;gap:16px;flex-wrap:wrap}nav{padding-bottom:12px;border-bottom:1px solid #c2cdca;color:#284c54}nav a{color:#28575d}h1{font:500 36px/1.2 Georgia,serif;margin:18px 0}h2{font:500 22px Georgia,serif;margin:0 0 12px}small,.muted{color:#52676c}button,input,select{font:inherit;border:1px solid #9caeab;border-radius:5px;padding:8px 12px;background:white}button{background:#165952;color:white;cursor:pointer}button:disabled{opacity:.5}.card{padding:18px 22px;border:1px solid #c9d2cb;border-radius:9px;background:#fff}.grid{display:grid;grid-template-columns:1.25fr 1fr;gap:16px}.row{padding:7px 0;border-bottom:1px solid #e6ebe6;overflow-wrap:anywhere}code{font:13px Consolas,monospace}.money{font:500 30px Georgia,serif;color:#18685e}.pill{color:#13574d;background:#dcf1e7;padding:4px 9px;border-radius:5px}.scroll{overflow:auto;max-height:300px}p{margin:7px 0 12px}iframe{width:100%;border:0;min-height:550px}@media(max-width:760px){.grid{grid-template-columns:1fr}body{padding:14px}}body{padding:2px}.grid{margin-top:12px}.bar{justify-content:space-between}.scroll{max-height:205px}#refs .row{font-size:13px}</style>
+<section class="card"><div class="bar"><div><small id="cid"></small><h2 id="issue">Đang tải kết quả…</h2><span class="pill" id="confidence"></span></div><div><small>Hoàn tiền đề xuất</small><div class="money" id="refund"></div></div></div><p id="party"></p><div id="lines"></div></section>
+<div class="grid"><section class="card"><h2>Chứng cứ</h2><div id="refs" class="scroll"></div></section><section class="card"><h2>Nhật ký xử lý</h2><div id="timeline" class="scroll"></div></section></div>
+<section class="card" style="margin-top:12px"><h2>Kiểm tra thủ công</h2><p id="conflicts"></p><div class="bar"><label>Lý do <select id="reason"><option>DATA_CONFLICT</option><option>LOW_CONFIDENCE</option><option>REFUND_REVIEW</option></select></label><button disabled id="flag">Đánh dấu hồ sơ</button><span role="status" id="status"></span></div></section>
+<script>
+const el=id=>document.getElementById(id),pending=new Map();let seq=0,current='';
+function send(v){parent.postMessage({jsonrpc:'2.0',...v},'*')}
+function rpc(method,params){return new Promise((ok,no)=>{const id=++seq;pending.set(id,{ok,no});send({id,method,params})})}
+function rows(id,values){const box=el(id);box.replaceChildren();for(const value of values){const row=document.createElement('div');row.className='row';row.textContent=value;box.append(row)}}
+function render(o){
+ if(o.case_id!==current)return;
+ el('issue').textContent=o.assessment.primary_issue;el('cid').textContent=o.case_id;
+ el('confidence').textContent=o.assessment.case_status+' · Tin cậy '+Math.round(o.assessment.confidence*100)+'%';
+ el('refund').textContent=o.financial_resolution.recommended_refund_brl.toFixed(2)+' BRL';
+ el('party').textContent='Trách nhiệm · '+o.responsible_parties.map(p=>[p.party_type,p.party_id].filter(Boolean).join(' / ')).join(', ');
+ rows('lines',o.financial_resolution.refund_lines.map(l=>l.reason_code+' · '+l.amount_brl.toFixed(2)+' BRL · '+l.entity_id));
+ rows('refs',o.evidence_refs.map(e=>(e.agents.join(', ')||'Không liên kết')+' · '+e.ref));
+ rows('timeline',o.timeline.map(t=>t.occurred_at.slice(11,19)+' · '+t.actor+' · '+t.event_type+' '+(t.decision_code||'')));
+ el('conflicts').textContent=o.data_conflicts.map(c=>c.field+' · '+c.sources.join(' / ')+' → '+c.selected_source+' · '+c.resolution_code).join('\n')||'Không có xung đột nguồn.';
+ el('flag').disabled=false;
+}
+window.addEventListener('message',e=>{
+ if(e.source!==parent||e.data?.jsonrpc!=='2.0')return;
+ const {id,method,params,result,error}=e.data;
+ if(pending.has(id)){const p=pending.get(id);pending.delete(id);error?p.no(Error(error.message)):p.ok(result);return}
+ if(method==='ui/notifications/tool-input'){current=params.arguments.case_id;el('status').textContent='';el('flag').disabled=true}
+ if(method==='ui/notifications/tool-result'){if(params.isError)el('status').textContent='Không đọc được hồ sơ.';else render(params.structuredContent)}
+});
+el('flag').onclick=async()=>{const cid=current;try{const r=await rpc('tools/call',{name:'flag_case',arguments:{case_id:cid,reason_code:el('reason').value}});if(cid===current)el('status').textContent=r.isError?'Không lưu được.':'Đã đánh dấu '+cid}catch(e){el('status').textContent=e.message}};
+rpc('ui/initialize',{appInfo:{name:'Case Review',version:'1'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(()=>{send({method:'ui/notifications/initialized',params:{}});new ResizeObserver(()=>send({method:'ui/notifications/size-changed',params:{width:document.body.offsetWidth,height:document.body.offsetHeight+10}})).observe(document.body)});
+</script></html>

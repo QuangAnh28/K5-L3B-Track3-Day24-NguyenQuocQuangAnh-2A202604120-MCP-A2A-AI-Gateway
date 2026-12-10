@@ -1,0 +1,34 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Duyệt khiếu nại</title><style>:root{font:15px/1.5 "Segoe UI",sans-serif;color:#192e35;background:#f5f6f2}*{box-sizing:border-box}body{max-width:1360px;margin:auto;padding:24px 4vw}nav,header,.bar{display:flex;align-items:center;gap:16px;flex-wrap:wrap}nav{padding-bottom:12px;border-bottom:1px solid #c2cdca;color:#284c54}nav a{color:#28575d}h1{font:500 36px/1.2 Georgia,serif;margin:18px 0}h2{font:500 22px Georgia,serif;margin:0 0 12px}small,.muted{color:#52676c}button,input,select{font:inherit;border:1px solid #9caeab;border-radius:5px;padding:8px 12px;background:white}button{background:#165952;color:white;cursor:pointer}button:disabled{opacity:.5}.card{padding:18px 22px;border:1px solid #c9d2cb;border-radius:9px;background:#fff}.grid{display:grid;grid-template-columns:1.25fr 1fr;gap:16px}.row{padding:7px 0;border-bottom:1px solid #e6ebe6;overflow-wrap:anywhere}code{font:13px Consolas,monospace}.money{font:500 30px Georgia,serif;color:#18685e}.pill{color:#13574d;background:#dcf1e7;padding:4px 9px;border-radius:5px}.scroll{overflow:auto;max-height:300px}p{margin:7px 0 12px}iframe{width:100%;border:0;min-height:550px}@media(max-width:760px){.grid{grid-template-columns:1fr}body{padding:14px}}</style>
+<nav><b>Bàn xử lý khiếu nại</b><span>Duyệt kết quả</span><a href="/live">Điều tra trực tiếp</a></nav>
+<header><h1>Duyệt kết quả</h1><label>Hồ sơ <select id="cases"></select></label></header>
+<div id="error" role="status"></div><iframe id="view" title="Kết quả và chứng cứ" sandbox="allow-scripts"></iframe>
+<script>
+const frame=document.querySelector('iframe'), cases=document.querySelector('select');
+async function tool(name,args={}) {
+ const r=await fetch('/tool',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,arguments:args})});
+ if(!r.ok) throw Error('Không truy cập được case-review'); return r.json();
+}
+const send=msg=>frame.contentWindow.postMessage({jsonrpc:'2.0',...msg},'*');
+async function select(){
+ const id=cases.value;
+ send({method:'ui/notifications/tool-input',params:{arguments:{case_id:id}}});
+ const result=await tool('review_case',{case_id:id});
+ if(cases.value===id) send({method:'ui/notifications/tool-result',params:result});
+}
+window.addEventListener('message',async e=>{
+ if(e.source!==frame.contentWindow||e.data?.jsonrpc!=='2.0')return;
+ const {id,method,params}=e.data;
+ try{
+ if(method==='ui/initialize')send({id,result:{protocolVersion:'2026-01-26',hostInfo:{name:'Local case desk',version:'1'},hostCapabilities:{},hostContext:{}}});
+ if(method==='ui/notifications/initialized')await select();
+ if(method==='ui/notifications/size-changed')frame.style.height=Math.min(2000,Math.max(420,Number(params.height)))+'px';
+ if(method==='tools/call'&&params.name==='flag_case'&&params.arguments.case_id===cases.value)send({id,result:await tool(params.name,params.arguments)});
+ }catch{send({id,error:{code:-32603,message:'Case review failed'}})}
+});
+async function boot(){
+ const data=await tool('list_cases'); for(const id of data.structuredContent.cases)cases.add(new Option(id,id));
+ cases.onchange=()=>select().catch(e=>document.querySelector('#error').textContent=e.message);
+ frame.src='/resource';
+}
+boot().catch(e=>document.querySelector('#error').textContent=e.message);
+</script></html>

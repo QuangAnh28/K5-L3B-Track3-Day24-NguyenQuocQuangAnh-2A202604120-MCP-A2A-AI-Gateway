@@ -1,26 +1,97 @@
+"""Coordinate a case using only case-scoped specialist evidence."""
+
 from __future__ import annotations
 
-from typing import Any
+from decimal import Decimal
 
-from .resilience import ResilientGateway
-from .trace import TraceWriter
+from .contracts import ContractError
+from .fallback import insufficient_evidence_output
+from .investigation import decide
 
 
-async def solve_case(
-    case: dict[str, Any], gateway: ResilientGateway, trace: TraceWriter
-) -> dict[str, Any]:
-    """Implement the L3A coordinator and specialist-agent workflow here.
+async def solve_case(case, gateway, trace):
+    cid = case["case_id"]
+    refs = []
+    ids = case["referenced_order_ids"]
 
-    The starter kit intentionally does not generate a fallback answer: submitting an
-    invented answer or evidence reference would violate the evidence contract.
+    async def ask(actor, tool, **args):
+        trace.emit(
+            case_id=cid,
+            event_type="task_assigned",
+            actor="coordinator",
+            target=actor,
+            decision_code=tool.upper(),
+        )
+        evidence = await gateway.call(tool, case_id=cid, **args)
+        ref = evidence["evidence_ref"]
+        refs.append(ref)
+        trace.emit(
+            case_id=cid,
+            event_type="tool_result_consumed",
+            actor=actor,
+            tool_name=tool,
+            evidence_refs=[ref],
+        )
+        trace.emit(
+            case_id=cid,
+            event_type="handoff",
+            actor=actor,
+            target="coordinator",
+            decision_code="SOURCE_RETURNED",
+            evidence_refs=[ref],
+        )
+        return evidence["data"]
 
-    ``gateway`` is idempotent and retries transient failures (see resilience.py):
-    - ``await gateway.call(...)`` raises ``GatewayError`` when a source stays unreachable;
-      the CLI then writes an ``insufficient_evidence`` fallback for the case.
-    - ``await gateway.try_call(...)`` returns a ``ToolOutcome`` instead, so an agent can
-      degrade (e.g. ``needs_investigation``) while keeping the evidence it did receive.
-    An optional LLM goes through ``llm_gateway.build_llm_gateway_from_env()`` and must always
-    be given a rule-based ``fallback``.
-    """
-    del case, gateway, trace
-    raise NotImplementedError("Implement the L3A multi-agent workflow in solve_case()")
+    reason = "ORDER_SCOPE_UNCLEAR"
+    output = None
+    if len(ids) == 1:
+        oid = ids[0]
+        order = await ask("order-agent", "get_order", order_id=oid)
+        reason = "ORDER_UNCONFIRMED"
+        if (
+            order.get("found", True)
+            and order.get("order_id") == oid
+            and order.get("customer_id") == case["customer_id"]
+        ):
+            output = await decide(case, order, ask, refs)
+            reason = "MISSING_SUPPORT"
+
+    trace.emit(
+        case_id=cid,
+        event_type="task_assigned",
+        actor="coordinator",
+        target="verifier",
+        decision_code="CHECK_OUTPUT",
+    )
+    if output is not None:
+        finance = output["financial_resolution"]
+        total = sum(Decimal(str(row["amount_brl"])) for row in finance["refund_lines"])
+        assessment = output["assessment"]
+        status = assessment["case_status"]
+        try:
+            trace.contracts.validate_output(output, cid)
+            valid = (
+                output["case_id"] == cid
+                and bool(output["evidence_refs"])
+                and set(output["evidence_refs"]) <= set(refs)
+                and total == Decimal(str(finance["recommended_refund_brl"]))
+                and (status != "no_action" or total == 0)
+                and (status != "action_required" or output["resolution_actions"])
+            )
+        except ContractError:
+            valid = False
+        if not valid:
+            output = None
+            reason = "VERIFICATION_FAILED"
+    if output is None:
+        output = insufficient_evidence_output(cid, reason=reason, evidence_refs=refs)
+    else:
+        reason = "PASS"
+    trace.emit(
+        case_id=cid,
+        event_type="verification_completed",
+        actor="verifier",
+        decision_code=reason,
+        evidence_refs=output["evidence_refs"],
+    )
+    return output
